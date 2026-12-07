@@ -1820,7 +1820,32 @@ const PM_TIER = { 4: ' Pro Max', 3: ' Pro', 2: ' Plus', 1: '', 0: ' Mini' };
 const MISMA_FUNDA = {
   174: 'iPhone 17/18 Pro Max',
   173: 'iPhone 17/18 Pro',
+  184: 'iPhone 17/18 Pro Max',
+  183: 'iPhone 17/18 Pro',
 };
+// Desde dic-2026 hay diseños con funda PROPIA del 18 (ingreso de las 16 estampadas).
+// Regla de Darío (7-dic): el «17/18» se muestra SOLO si en ESE diseño no queda el
+// otro modelo. Si hay 17 y 18 con stock, cada uno con su nombre; si se agota el 18,
+// el 17 pasa a decir «17/18» (y al revés).
+const PAR_17_18 = { 174: 184, 173: 183, 184: 174, 183: 173 };
+function tieneModeloConStock(id, key) {
+  const p = allProducts.find(x => (x.id || x.product_id) == id);
+  if (!p) return false;
+  const ocultas = (adminConfig.hiddenVariants || {})[String(id)] || [];
+  return (p.variantes || []).some(v => {
+    if (variantSortKey(v.size) !== key) return false;
+    if (ocultas.some(h => h == v.size_id)) return false;
+    const vs = getStockVariante(v);
+    return vs === null || vs > 0;
+  });
+}
+// Devuelve el nombre «17/18» si a esa variante le toca, o null.
+function labelCompat(key, id) {
+  if (!MISMA_FUNDA[key]) return null;
+  if (id == null) return key < 180 ? MISMA_FUNDA[key] : null; // sin diseño: como antes
+  if (!esFundaId(id)) return null;
+  return tieneModeloConStock(id, PAR_17_18[key]) ? null : MISMA_FUNDA[key];
+}
 
 function esFundaId(id) {
   const p = allProducts.find(x => (x.id || x.product_id) == id);
@@ -1841,14 +1866,12 @@ function nombreCompat(txt, id) {
   // "iPhone Air" se muestra "iPhone 17 Air", así queda claro de qué generación es
   // (Darío, 1-11). Solo el texto que se ve: en Gestión Nube sigue como está.
   const s = String(txt || '').replace(/iphone\s*air\b/i, 'iPhone 17 Air');
-  const label = MISMA_FUNDA[variantSortKey(s)];
+  const label = labelCompat(variantSortKey(s), id);
   if (!label) return s;
-  if (id != null && !esFundaId(id)) return s;
   return s.replace(/iphone\s*\d+\s*(?:pro\s*max|pro|plus|mini)?/i, label);
 }
 
 function labelDeClaveNum(key) {
-  if (MISMA_FUNDA[key]) return MISMA_FUNDA[key];
   if (key === 170) return 'iPhone 17 Air';
   if (key === 90) return 'iPhone SE';
   if (key === 101) return 'iPhone X';
@@ -1925,9 +1948,19 @@ function construirIndiceModelos() {
       if (!mc) continue; // variante sin modelo de iPhone reconocible → se ignora
       const { key, label } = modeloClave(mc.modelStr);
       labelDeKey[key] = label;
+      const numKey = variantSortKey(mc.modelStr);
+      const compat = labelCompat(numKey, id);
       (filasPorModelo[key] = filasPorModelo[key] || []).push({
-        p, v, color: mc.color, modelLabel: label
+        p, v, color: mc.color, modelLabel: compat || label
       });
+      // Sin el otro modelo en este diseño: también aparece en el grupo del 17/18.
+      if (compat) {
+        const kPar = 'k-' + PAR_17_18[numKey];
+        labelDeKey[kPar] = labelDeClaveNum(PAR_17_18[numKey]);
+        (filasPorModelo[kPar] = filasPorModelo[kPar] || []).push({
+          p, v, color: mc.color, modelLabel: compat
+        });
+      }
       // "iPhone 12 / 12 Pro" es una sola funda que sirve para los dos modelos.
       const segundo = modelosDeVariante(v.size)[1];
       if (segundo) {
@@ -3625,13 +3658,23 @@ function varianteEnLiquidacion(p, v) {
 }
 // "iPhone 11 - Negro" → [iPhone 11 · Negro]. "iPhone 12 / 12 Pro" es UNA funda
 // que sirve para los dos: va en los dos modelos.
-function modelosDeVariante(size) {
+// Con `id`: una funda del 17 sin el 18 en ese diseño (o al revés) va también en el
+// grupo del otro modelo, con el nombre «17/18» (ver labelCompat).
+function modelosDeVariante(size, id) {
   const mc = extraerModeloColor(size);
   if (!mc) return [];
   const otro = mc.color && /^\d+\s*(pro\s*max|pro|plus|mini)?$/i.test(mc.color.trim());
   const color = otro || !mc.color ? null : mc.color.charAt(0).toUpperCase() + mc.color.slice(1).toLowerCase();
   const out = [{ ...modeloClave(mc.modelStr), color }];
   if (otro) out.push({ ...modeloClave('iPhone ' + mc.color.trim()), color: null });
+  if (id != null) {
+    const numKey = variantSortKey(mc.modelStr);
+    const compat = labelCompat(numKey, id);
+    if (compat) {
+      out[0].compat = compat;
+      out.push({ key: 'k-' + PAR_17_18[numKey], label: labelDeClaveNum(PAR_17_18[numKey]), color, compat });
+    }
+  }
   return out;
 }
 // Modelos con fundas en liquidación, el que tiene más diseños primero. Cada
@@ -3650,10 +3693,10 @@ function indiceLiquidacion() {
       const vs = getStockVariante(v);
       if (vs !== null && vs <= 0) continue;
       if (!varianteEnLiquidacion(p, v)) continue;
-      for (const m of modelosDeVariante(v.size)) {
+      for (const m of modelosDeVariante(v.size, id)) {
         const g = grupos[m.key] = grupos[m.key] || { key: m.key, label: m.label, porId: {} };
         const it = g.porId[id] = g.porId[id] || { p, vars: [], u: 0 };
-        it.vars.push({ v, color: m.color });
+        it.vars.push({ v, color: m.color, compat: m.compat });
         it.u += vs || 0;
       }
     }
@@ -3834,7 +3877,7 @@ function indiceLiqFilas() {
   const filasPorModelo = {};
   modelos.forEach(m => {
     filasPorModelo[m.key] = [];
-    m.items.forEach(it => it.vars.forEach(x => filasPorModelo[m.key].push({ p: it.p, v: x.v, color: x.color, modelLabel: m.label })));
+    m.items.forEach(it => it.vars.forEach(x => filasPorModelo[m.key].push({ p: it.p, v: x.v, color: x.color, modelLabel: x.compat || m.label })));
   });
   return {
     modelos: modelos.map(m => ({ key: m.key, label: m.label, count: m.items.length, filas: filasPorModelo[m.key].length })),
@@ -3864,7 +3907,7 @@ function indiceLiqDisenos() {
       if (!varianteEnLiquidacion(p, v)) continue;
       const ms = modelosDeVariante(v.size);
       if (!ms.length) continue;
-      vars.push({ v, color: ms[0].color, modelo: ms.map(x => x.label.replace(/^iPhone\s*/, '')).join(' / ') });
+      vars.push({ v, color: ms[0].color, modelo: ms.map(x => modeloCorto(x.label, id)).join(' / ') });
     }
     if (!vars.length) continue;
     const base = getPrecio(p);
