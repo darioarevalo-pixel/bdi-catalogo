@@ -53,6 +53,16 @@ module.exports = async (req, res) => {
     // 🔑 Excepción: el parte de la mañana del Monitor (GitHub Actions, sin persona) lee SÓLO los productos «En preparación»
     // de la reposición de BDI (Darío 6-dic-2026) con `x-stock-cron-key`. Esa llave abre UNA puerta, de lectura:
     // GET ?kind=reposicion&store=bdi&solo=preparacion. Con cualquier otra cosa, 403 (⛔ cae al portero).
+    // 🔑 Excepción 2 (Bruno 7-dic-2026): el monitor (recurso `tienda-zattia`) lee SIN sesión SÓLO los productos marcados
+    // «Exclusivo online» en la reposición de Zattia, para el cartel de la tienda online:
+    // GET ?kind=reposicion&store=zattia&solo=online → { ok, online: [pid] }. Son productos que la tienda YA muestra con el
+    // cartel ⇒ ⛔ sensible; ⛔ el resto de la config (mínimos, topes, motivos), y sólo lectura.
+    if (req.method === 'GET' && req.query?.kind === 'reposicion' && store === 'zattia' && req.query?.solo === 'online') {
+      const raw = await kvCmd(['GET', 'reposicion:zattia']);
+      const modos = ((raw ? JSON.parse(raw) : {}).ventas || {}).modosProd || {};
+      res.setHeader('Cache-Control', 'public, s-maxage=120, stale-while-revalidate=600');
+      return res.status(200).json({ ok: true, online: Object.keys(modos).filter((pid) => modos[pid] && modos[pid].modo === 'online') });
+    }
     if (req.headers['x-stock-cron-key'] != null) {
       const esPreparacion = req.method === 'GET' && req.query?.kind === 'reposicion' && store === 'bdi' && req.query?.solo === 'preparacion';
       if (!esPreparacion || !llaveCronValida(req.headers['x-stock-cron-key'])) {
