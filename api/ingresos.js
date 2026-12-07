@@ -12,6 +12,16 @@
 // (?kind=crmseg → mapa id_cliente -> { cadencia, ultimo_contacto, proximo_manual, notas }).
 const { tieneSub, usuarioDe } = require('./_admin');
 const { exigirUsuario } = require('./_auth');
+const crypto = require('crypto');
+
+// Comparación en tiempo constante contra `STOCK_CRON_KEY` (la misma llave del reloj de tn-categorias).
+function llaveCronValida(llave) {
+  const esperada = process.env.STOCK_CRON_KEY;
+  if (!esperada || typeof llave !== 'string') return false;
+  const a = crypto.createHash('sha256').update(llave).digest();
+  const b = crypto.createHash('sha256').update(esperada).digest();
+  return crypto.timingSafeEqual(a, b);
+}
 const KV_URL   = process.env.KV_REST_API_URL   || process.env.STORAGE_KV_REST_API_URL;
 const KV_TOKEN = process.env.KV_REST_API_TOKEN || process.env.STORAGE_KV_REST_API_TOKEN;
 const CORS = {
@@ -40,6 +50,18 @@ module.exports = async (req, res) => {
     // teléfonos sin autenticarse. Alcanza con estar en el padrón (no hace falta ser admin): las
     // usan las secciones normales del Monitor. La ruta por defecto —los ingresos proyectados—
     // tiene su propio chequeo de permiso para escribir, más abajo.
+    // 🔑 Excepción: el parte de la mañana del Monitor (GitHub Actions, sin persona) lee SÓLO los productos «En preparación»
+    // de la reposición de BDI (Darío 6-dic-2026) con `x-stock-cron-key`. Esa llave abre UNA puerta, de lectura:
+    // GET ?kind=reposicion&store=bdi&solo=preparacion. Con cualquier otra cosa, 403 (⛔ cae al portero).
+    if (req.headers['x-stock-cron-key'] != null) {
+      const esPreparacion = req.method === 'GET' && req.query?.kind === 'reposicion' && store === 'bdi' && req.query?.solo === 'preparacion';
+      if (!esPreparacion || !llaveCronValida(req.headers['x-stock-cron-key'])) {
+        return res.status(403).json({ error: 'La llave del reloj sólo lee los productos en preparación de BDI.' });
+      }
+      const raw = await kvCmd(['GET', 'reposicion:bdi']);
+      const cfg = raw ? JSON.parse(raw) : {};
+      return res.status(200).json({ ok: true, enPreparacion: (cfg && cfg.enPreparacion) || {} });
+    }
     if (req.query?.kind && !(await exigirUsuario(req, res, `ingresos:${req.query.kind}`))) return;
 
     // --- Config de reposición (mínimos por categoría + apagados) — baja sensibilidad, sin contraseña ---
