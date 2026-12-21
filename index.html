@@ -1029,13 +1029,13 @@
         <option value="Transferencia bancaria">Transferencia bancaria</option>
       </select>
       <script>
-        // Black Friday 3 cuotas (Darío 25-nov): la opción aparece solo mié 25, vie 27 y sáb 28 (hora de Argentina).
+        // 3 cuotas sin interés: la opción aparece solo en estos días (hora de Argentina). Black Friday 25-nov; fiestas 21 al 24-dic (Darío 21-dic).
         (function () {
           const hoy = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Argentina/Buenos_Aires' }).format(new Date());
-          if (!['2026-11-25', '2026-11-27', '2026-11-28'].includes(hoy)) return;
+          if (!['2026-12-21', '2026-12-22', '2026-12-23', '2026-12-24'].includes(hoy)) return;
           const op = document.createElement('option');
-          op.value = '3 cuotas sin interés (Black Friday)';
-          op.textContent = '💳 3 cuotas sin interés · Visa o Mastercard (Black Friday)';
+          op.value = '3 cuotas sin interés (Fiestas)';
+          op.textContent = '💳 3 cuotas sin interés · Visa o Mastercard bancaria (hasta el 24/12)';
           document.getElementById('client-payment').appendChild(op);
         })();
       </script>
