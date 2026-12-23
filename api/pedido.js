@@ -574,7 +574,7 @@ module.exports = async (req, res) => {
     // relee (para cuando Camila acaba de subir uno).
     if (req.method === 'GET' && req.query.videos) {
       if (!(await esAdmin(req))) return res.status(401).json({ error: 'Necesitás la contraseña del panel.' });
-      const KV_VIDEOS = 'videos:disenos';
+      const KV_VIDEOS = 'videos:disenos:v2';
       if (!req.query.refresh) {
         const c = await kvCmd(['GET', KV_VIDEOS]);
         if (c && c.result) return res.json(JSON.parse(c.result));

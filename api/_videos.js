@@ -16,6 +16,10 @@
 // ---------------------------------------------------------------------------
 
 const CARPETA_RAIZ = '1uRPAm2H2aSlWNl-v8fEfhIVU624RSUjH'; // 09_MAYORISTAS+MELI
+// "VIDEOS WEB" (BDI ACCESORIOS): acá sube Camila los diseños nuevos desde el
+// 18-dic-2026. Están todos sueltos, sin carpeta: el nombre del diseño es el del
+// ARCHIVO ("CANDY CASE.mp4", a veces "polly case(1).mp4" o sin el "CASE").
+const CARPETA_WEB = '1FtSd6YY4whEo9f_vjj2dxCQafEdmUd3a';
 const PROFUNDIDAD = 3; // raíz → colección → diseño (→ por si alguien mete una subcarpeta)
 const EN_PARALELO = 50; // ~45 carpetas de diseño: de a 10 tardaba 10 s, el límite de la función
 
@@ -24,6 +28,19 @@ function normalizar(s) {
   return String(s || '')
     .normalize('NFD').replace(/[̀-ͯ]/g, '')
     .toUpperCase().replace(/\s+/g, ' ').trim();
+}
+
+/**
+ * Los nombres de producto que puede querer decir un archivo suelto.
+ * "polly case(1).mp4" → POLLY CASE. Si le falta el "CASE" no se sabe dónde va:
+ * "DOT CHERRY(1).mp4" es DOT CASE CHERRY y "blue sky candy(1).mp4" es BLUE SKY
+ * CANDY a secas, así que se anota de las tres formas (la que no existe no molesta).
+ */
+function disenosDeArchivo(archivo) {
+  const n = normalizar(String(archivo).replace(/\.\w+$/, '').replace(/\s*\(\d+\)\s*$/, ''));
+  if (!n) return [];
+  if (/\bCASE\b/.test(n)) return [n];
+  return [n, n + ' CASE', n.replace(' ', ' CASE ')];
 }
 
 const desescapar = (s) => s
@@ -92,6 +109,16 @@ async function mapaDeVideos() {
     }
     nivel = siguiente;
   }
+  // Los sueltos de VIDEOS WEB. Si el diseño ya tiene video (en su carpeta, o el
+  // mismo archivo sin "(1)"), queda ese: al cliente le va un solo link. El orden
+  // hace que gane el nombre sin "(1)".
+  const sueltos = await leerCarpeta(CARPETA_WEB).catch(() => { fallidas++; return []; });
+  const esCopia = (h) => /\(\d+\)\.\w+$/.test(h.nombre) ? 1 : 0;
+  sueltos.filter(h => h.esVideo).sort((a, b) => esCopia(a) - esCopia(b)).forEach(h => {
+    disenosDeArchivo(h.nombre).forEach(k => {
+      if (!videos[k]) videos[k] = [{ nombre: h.nombre, url: 'https://drive.google.com/file/d/' + h.id + '/view' }];
+    });
+  });
   // `fallidas` > 0: faltan diseños. Quien llama no lo guarda, así no queda media hora sin ellos.
   return { videos, fallidas };
 }
