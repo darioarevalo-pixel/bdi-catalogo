@@ -32,3 +32,5 @@ jobs:
         run: node scripts/check-desc-prosa.mjs
       - name: Bloque de talles
         run: node scripts/check-desc-talles.mjs
+      - name: Publicar sin la foto interna de Ingresos
+        run: node scripts/check-foto-interna.mjs

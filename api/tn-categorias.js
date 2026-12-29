@@ -27,6 +27,7 @@ function llaveCronValida(llave) {
   return crypto.timingSafeEqual(a, b);
 }
 const tnEliminar = require('./_tn-eliminar');
+const fotoInterna = require('./_foto-interna');
 
 const CORS = {
   'Access-Control-Allow-Origin': '*',
@@ -377,6 +378,11 @@ module.exports = async (req, res) => {
       if (!ids.length) return res.status(400).json({ error: 'Faltan ids de productos.' });
       let publicados = 0; const errores = [];
       for (const id of ids) {
+        // Con la foto interna de Ingresos, o sin foto, no se publica: ver `_foto-interna.js`.
+        const g = await tnGet(cfg.storeId, cfg.token, `products/${id}?fields=id,images`);
+        if (!g.ok) { errores.push({ id, status: g.status, msg: 'No se pudo leer el producto' }); continue; }
+        const motivo = await fotoInterna.motivoParaNoPublicar(g.data && g.data.images, fotoInterna.bajarFoto);
+        if (motivo) { errores.push({ id, motivo, msg: fotoInterna.TEXTO[motivo] }); continue; }
         const r = await fetch(`https://api.tiendanube.com/v1/${cfg.storeId}/products/${id}`, {
           method: 'PUT', headers: tnHeaders(cfg.token), body: JSON.stringify({ published: true }),
         });
