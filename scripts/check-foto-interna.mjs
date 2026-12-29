@@ -58,5 +58,23 @@ await caso('el handler publica SÓLO el que tiene foto comercial', async () => {
   assert.equal(out.publicados, 1);
   assert.deepEqual(out.errores.map((e) => [e.id, e.motivo ?? e.status]), [[2, 'foto-interna'], [3, 'sin-foto'], [4, 404]]);
 });
+await caso('la lectura contesta por producto, y no inventa los que faltan', async () => {
+  const audit = require('../api/tiendanube-audit.js');
+  const P = { 1: [src('c-1024-1024.jpg')], 2: [src('i-1024-1024.jpg')], 3: [] };
+  const metodos = [];
+  globalThis.fetch = async (url, init = {}) => {
+    url = String(url); metodos.push(init.method || 'GET');
+    if (url.startsWith('https://cdn/')) { const b = await bajar(url); return { ok: true, status: 200, arrayBuffer: async () => b }; }
+    const ids = new URL(url).searchParams.get('ids').split(',');
+    return { ok: true, status: 200, json: async () => ids.filter((i) => P[i]).map((i) => ({ id: Number(i), images: P[i] })) };
+  };
+  const pedir = async (q) => { let out; const res = { setHeader() {}, status(s) { this.s = s; return this; }, json(j) { out = j; return this; }, end() { return this; } }; await audit({ method: 'GET', headers: {}, query: { store: 'zattia', ...q } }, res); return [res.s, out]; };
+  const [s, d] = await pedir({ fotos_publicar: '1,2,3,4' });
+  assert.equal(s, 200, JSON.stringify(d));
+  assert.deepEqual(d.motivos, { 1: null, 2: 'foto-interna', 3: 'sin-foto' });
+  assert.ok(metodos.every((m) => m === 'GET'));
+  assert.equal((await pedir({ fotos_publicar: '1,x' }))[0], 400);
+  assert.equal((await pedir({ fotos_publicar: '' }))[0], 400);
+});
 console.log(fallas ? `\n${fallas} falla(s)` : '\ntodo ok');
 process.exit(fallas ? 1 : 0);
