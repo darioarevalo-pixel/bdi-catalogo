@@ -58,10 +58,30 @@ async function bajarFoto(url) {
   return Buffer.from(await r.arrayBuffer());
 }
 
+const MAX_POR_LECTURA = 120;
+
+/**
+ * Sólo lectura: qué frenaría cada producto si se lo publicara ahora. `traer(ids)` → [{ id, images }].
+ * Devuelve { [id]: null | motivo }. Un id que la tienda no devolvió NO está en la respuesta.
+ */
+async function motivosDe(ids, traer, bajar) {
+  const productos = [];
+  for (let i = 0; i < ids.length; i += 30) productos.push(...(await traer(ids.slice(i, i + 30))));
+  const out = {};
+  let k = 0;
+  await Promise.all(Array.from({ length: 12 }, async () => {
+    while (k < productos.length) {
+      const p = productos[k++];
+      out[p.id] = await motivoParaNoPublicar(p.images, bajar);
+    }
+  }));
+  return out;
+}
+
 const TEXTO = {
   'sin-foto': 'Sin foto',
   'foto-interna': 'Tiene la foto de Ingresos',
   'foto-sin-leer': 'No se pudo leer la foto',
 };
 
-module.exports = { tieneMarcoVerde, esFotoInterna, motivoParaNoPublicar, bajarFoto, TEXTO };
+module.exports = { tieneMarcoVerde, esFotoInterna, motivoParaNoPublicar, motivosDe, MAX_POR_LECTURA, bajarFoto, TEXTO };

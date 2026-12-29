@@ -3,6 +3,7 @@ const { exigirUsuario } = require('./_auth');
 // (`node scripts/check-verificacion-orden.mjs`) — acá sólo se la llama en el orden correcto.
 const { puedeVerLaOrden, ordenParaElCliente, diagnosticoDeMail } = require('./_verificacion-orden');
 
+const fotoInterna = require('./_foto-interna');
 const KV_URL   = process.env.KV_REST_API_URL   || process.env.STORAGE_KV_REST_API_URL;
 const KV_TOKEN = process.env.KV_REST_API_TOKEN || process.env.STORAGE_KV_REST_API_TOKEN;
 const CACHE_TTL = 3600; // 1 hora en segundos
@@ -890,6 +891,25 @@ module.exports = async (req, res) => {
     } catch (e) {
       return res.status(500).json({ error: e.message });
     }
+  }
+
+  // ── ¿Qué fotos frenarían la publicación? (el mail de Alertas del monitor) ── Sólo lectura y sin datos
+  // de clientes: contesta el motivo por producto, con la misma regla que la acción `publicar`.
+  if (req.query?.fotos_publicar != null) {
+    const ids = [...new Set(String(req.query.fotos_publicar).split(',').map(s => s.trim()).filter(Boolean))];
+    if (!ids.length || ids.length > fotoInterna.MAX_POR_LECTURA || ids.some(x => !/^\d{1,15}$/.test(x))) {
+      return res.status(400).json({ error: `fotos_publicar: de 1 a ${fotoInterna.MAX_POR_LECTURA} ids de producto.` });
+    }
+    try {
+      const traer = async (tanda) => {
+        const r = await fetch(`https://api.tiendanube.com/v1/${cfg.storeId}/products?ids=${tanda.join(',')}&per_page=200&fields=id,images`, { headers: tnHeaders(cfg.token) });
+        if (r.status === 404) return [];
+        if (!r.ok) throw new Error('TiendaNube ' + r.status);
+        const d = await r.json();
+        return (Array.isArray(d) ? d : []).filter(p => tanda.includes(String(p.id)));
+      };
+      return res.status(200).json({ ok: true, store: storeKey, motivos: await fotoInterna.motivosDe(ids, traer, fotoInterna.bajarFoto) });
+    } catch (e) { return res.status(502).json({ error: e.message }); }
   }
 
   const forceRefresh = req.query?.refresh === '1';
